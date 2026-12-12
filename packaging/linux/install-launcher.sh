@@ -14,8 +14,8 @@ cat > "$APPS/browser-smith-chart.desktop" <<DESKTOP
 Type=Application
 Version=1.0
 Name=Smith Chart
-GenericName=RF Smith Chart Workbench
-Comment=Interactive Smith chart with matching synthesis (runs offline in your browser)
+GenericName=RF Design Suite
+Comment=Smith chart, LineCalc and RF design suite (runs offline in your browser)
 Exec=xdg-open "$DEST/BrowserSmithChart.html"
 Icon=$DEST/smith-chart.png
 Terminal=false

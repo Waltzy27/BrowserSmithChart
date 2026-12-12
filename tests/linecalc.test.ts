@@ -281,7 +281,7 @@ describe('saved-state schema 2 and migration', () => {
   const v022 = JSON.parse(text).state as Record<string, unknown>;
   it('loads a v0.2.2 project with nothing lost', () => {
     const s = loadProject(text) as unknown as Record<string, unknown>;
-    expect(s.schema).toBe(2);
+    expect(s.schema).toBe(3); // migrated to the current schema (v0.4)
     expect(s.mode).toBe('smith');
     expect(s.lineCalc).toEqual(defaultLineCalc());
     for (const k of Object.keys(v022)) {

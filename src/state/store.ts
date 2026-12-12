@@ -12,6 +12,9 @@ import { setInteractive } from './interactive';
 import { STACKUP_PRESETS, type Stackup } from '../tl/stackup';
 import { substrateError } from '../tl/microstrip';
 import type { StubPart, StubTerm } from '../tl/stub';
+import type { SuiteState, ChainStage, NetData } from '../suite/types';
+import { SUITE_IDS, tabById, sanitizeParams } from '../suite/registry';
+import { DEFAULT_CHAIN, STAGE_TYPES } from '../suite/tabs/chain';
 
 declare const __APP_VERSION__: string;
 export const APP_VERSION: string = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev';
@@ -48,8 +51,13 @@ export type Selection =
   | { kind: 'construction'; id: string }
   | { kind: 'none' };
 
-/** Workspace mode: the Smith chart, or the LineCalc microstrip calculator. */
-export type AppMode = 'smith' | 'linecalc';
+/** Workspace mode: the Smith chart, the LineCalc microstrip calculator, or one of the RF suite tabs (ids from src/suite/registry). */
+export type AppMode = 'smith' | 'linecalc' | (string & { readonly __suiteTab?: never });
+export const isSuiteMode = (m: AppMode): boolean => SUITE_IDS.includes(m);
+
+export function defaultSuite(): SuiteState {
+  return { params: {}, chain: DEFAULT_CHAIN.map((st) => ({ ...st })), network: null };
+}
 
 /** LineCalc inputs (SI units). Frequency and the reference Z0 are the shared f0 and Z0. */
 export interface LineCalcState {
@@ -80,8 +88,10 @@ export function defaultLineCalc(): LineCalcState {
 }
 
 export interface AppState {
-  /** 1 = v0.1–v0.2.x, 2 = v0.3 (adds mode and lineCalc). */
-  schema: 2;
+  /** 1 = v0.1–v0.2.x, 2 = v0.3 (adds mode and lineCalc), 3 = v0.4 (adds the RF suite tabs). */
+  schema: 3;
+  /** RF suite tabs: stored (non-shared) parameters per tab, the RF chain table and an imported 2-port. */
+  suite: SuiteState;
   mode: AppMode;
   lineCalc: LineCalcState;
   Z0: number;
@@ -117,7 +127,8 @@ export function defaultState(): AppState {
   // Pozar Example 5.1 load (200 − j100 Ω at 500 MHz, Z0 = 100 Ω) would be one choice;
   // the default uses a familiar 50 Ω problem from Example 5.2.
   return {
-    schema: 2,
+    schema: 3,
+    suite: defaultSuite(),
     mode: 'smith',
     lineCalc: defaultLineCalc(),
     Z0: 50,
@@ -145,8 +156,8 @@ type Listener = (s: AppState, prev: AppState) => void;
  * (e.g. /v0.1/) and the current one never overwrite each other's work; on first
  * start the newest older key is migrated.
  */
-const STORAGE_KEY = 'browser-smith-chart:project:v3';
-const LEGACY_KEYS = ['browser-smith-chart:project:v2', 'browser-smith-chart:project:v1'];
+const STORAGE_KEY = 'browser-smith-chart:project:v4';
+const LEGACY_KEYS = ['browser-smith-chart:project:v3', 'browser-smith-chart:project:v2', 'browser-smith-chart:project:v1'];
 const IDB_FLAG = 'browser-smith-chart:autosave-in-idb';
 const MAX_HISTORY = 150;
 
@@ -315,6 +326,35 @@ function migrateLineCalc(v: unknown): LineCalcState {
   };
 }
 
+const MAX_STAGES = 40;
+/** Validate suite state; schema 1/2 projects have none and get the defaults. */
+function migrateSuite(v: unknown): SuiteState {
+  const d = defaultSuite();
+  if (!v || typeof v !== 'object') return d;
+  const o = v as Partial<SuiteState>;
+  const params: SuiteState['params'] = {};
+  if (o.params && typeof o.params === 'object') {
+    for (const [id, raw] of Object.entries(o.params)) {
+      const t = tabById(id);
+      if (t) { const p = sanitizeParams(t, raw); if (Object.keys(p).length) params[id] = p; }
+    }
+  }
+  let chain: ChainStage[] = d.chain;
+  if (Array.isArray(o.chain)) {
+    const ok = o.chain.slice(0, MAX_STAGES).filter((st): st is ChainStage => !!st && typeof st === 'object'
+      && isNum(st.gain) && isNum(st.nf) && st.nf >= 0 && isNum(st.oip3) && isNum(st.op1db))
+      .map((st) => ({ name: typeof st.name === 'string' ? st.name.slice(0, 60) : 'Stage', type: STAGE_TYPES.includes(st.type) ? st.type : 'Other', gain: st.gain, nf: st.nf, oip3: st.oip3, op1db: st.op1db }));
+    if (ok.length) chain = ok;
+  }
+  let network: NetData | null = null;
+  const n = o.network as Partial<NetData> | null | undefined;
+  if (n && Array.isArray(n.f) && Array.isArray(n.s) && n.f.length === n.s.length && n.f.length >= 2
+    && n.f.every(isNum) && n.s.every((r) => Array.isArray(r) && r.length === 8 && r.every(isNum)) && isNum(n.z0) && n.z0 > 0) {
+    network = { name: typeof n.name === 'string' ? n.name.slice(0, 120) : 'network', z0: n.z0, f: n.f, s: n.s, ports: n.ports === 1 ? 1 : 2 };
+  }
+  return { params, chain, network };
+}
+
 /** Validate and migrate an untrusted project JSON string. Throws with a readable message. */
 export function loadProject(text: string): AppState {
   let raw: unknown;
@@ -323,11 +363,12 @@ export function loadProject(text: string): AppState {
   if (obj?.format !== PROJECT_FORMAT || !obj.state) throw new Error('This file is not a Browser Smith Chart project.');
   const d = defaultState();
   const s = obj.state;
-  // schema 1 (v0.1–v0.2.x) → 2: add mode and lineCalc; everything else is unchanged.
+  // schema 1 (v0.1–v0.2.x) → 2: add mode and lineCalc; 2 → 3 (v0.4): add the suite. Everything else is unchanged.
   const out: AppState = {
     ...d,
-    schema: 2,
-    mode: oneOf(s.mode, ['smith', 'linecalc'] as const, 'smith'),
+    schema: 3,
+    suite: migrateSuite(s.suite),
+    mode: typeof s.mode === 'string' && (s.mode === 'smith' || s.mode === 'linecalc' || SUITE_IDS.includes(s.mode)) ? s.mode : 'smith',
     lineCalc: migrateLineCalc(s.lineCalc),
     Z0: isNum(s.Z0) && s.Z0 > 0 ? s.Z0 : d.Z0,
     f0: isNum(s.f0) && s.f0 > 0 ? s.f0 : d.f0,

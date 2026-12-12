@@ -1,5 +1,5 @@
-Browser Smith Chart __VERSION__ - offline package for Linux
-=========================================================
+Browser Smith Chart RF suite __VERSION__ - offline package for Linux
+==================================================================
 
 RUN IT
   Double-click BrowserSmithChart.html. It opens in your web browser (Firefox on

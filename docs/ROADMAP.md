@@ -31,7 +31,11 @@ The optimizer and Monte Carlo milestone moved to v0.4. LineCalc was a self-conta
 
 Possible LineCalc follow-ups: a dispersive line model in the chart (today a chart Line is non-dispersive, so a microstrip line sent to the chart is exact only at f0), tee-junction and via models, stripline and CPW, coupled lines, and a mil/inch unit toggle.
 
-## Version 0.4 — analysis tools
+## Version 0.4 — RF design suite, done (released as v0.4.0)
+
+The 17 tabs of RF Master Suite v18 (Python/PyQt) were ported to TypeScript and added after the Smith Chart and LineCalc tabs, sharing f0, Z0 and the stackup. Kernels live in `src/suite` (no DOM), the shared form and plot view in `src/ui/suiteView.ts`, and goldens in `tests/suite-golden.test.ts`. Amplifier stability and gain circles, originally planned below, shipped as the Amp Stability tab. Noise circles from S2P noise blocks are still open.
+
+## Version 0.5 — analysis tools
 
 | Add-on | Why | Design notes |
 | --- | --- | --- |
@@ -42,7 +46,7 @@ Possible LineCalc follow-ups: a dispersive line model in the chart (today a char
 | Time-domain view (TDR) | Shows where a discontinuity sits along the line. It mirrors the low-pass and band-pass modes found in VNAs and in [scikit-rf's time-domain tools](https://scikit-rf.readthedocs.io/en/latest/examples/networktheory/Time%20Domain.html). | Use an inverse FFT with Kaiser windows and time gating, then convert the gated result back to a Smith trace. |
 | Touchstone 2.1 extras | Mixed-mode and per-port reference keywords from the [IBIS Touchstone 2.1 specification](https://ibis.org/touchstone_ver2.1/) (ratified January 2024). | The parser architecture already reads keywords; it needs more parameter keywords and matrix formats. |
 
-## Version 0.5 — hardware and learning
+## Version 0.6 — hardware and learning
 
 | Add-on | Why | Design notes |
 | --- | --- | --- |

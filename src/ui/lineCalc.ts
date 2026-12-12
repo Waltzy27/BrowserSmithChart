@@ -117,7 +117,8 @@ export class LineCalcView {
       }));
   }
 
-  private stackupCard(s: AppState): HTMLElement {
+  /** Also used by the RF suite tabs that need the substrate (T-Lines, Distributed & Couplers). */
+  stackupCard(s: AppState): HTMLElement {
     const st = s.lineCalc.stackup;
     const presetIdx = STACKUP_PRESETS.findIndex((p) => p.er === st.er && p.h === st.h && p.t === st.t && p.tanD === st.tanD && p.sigma === st.sigma && p.rough === st.rough);
     const setSt = (patch: Partial<Stackup>) => this.set((lc) => ({ ...lc, stackup: { ...lc.stackup, ...patch, name: presetIdx >= 0 && !('name' in patch) ? 'Custom' : (patch.name ?? lc.stackup.name) } }));

@@ -1,5 +1,5 @@
 {
-  "current": "0.3.0",
+  "current": "0.4.0",
   "archived": [
     {
       "version": "0.1.0",
@@ -20,7 +20,14 @@
       "tag": "v0.3.0",
       "path": "v0.3",
       "date": "2026-11-27",
-      "note": "LineCalc mode: microstrip analysis/synthesis, stub ⇄ L/C converter, quarter-wave helper, stackups, chart bridges"
+      "note": "LineCalc mode: microstrip analysis/synthesis, stub \u21c4 L/C converter, quarter-wave helper, stackups, chart bridges"
+    },
+    {
+      "version": "0.4.0",
+      "tag": "v0.4.0",
+      "path": "v0.4",
+      "date": "2026-12-12",
+      "note": "RF design suite: 17 tabs ported from RF Master Suite v18 (network, chain, lines, propagation, modulation, filters, array, radar, mixer, amps, PA, oscillator, PLL, bias, nonlinear, couplers, utilities)"
     }
   ]
 }

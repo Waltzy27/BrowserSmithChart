@@ -1,6 +1,6 @@
 # Browser Smith Chart
 
-**Live app → [waltzy27.github.io/BrowserSmithChart](https://waltzy27.github.io/BrowserSmithChart/)** (current version, v0.3)
+**Live app → [waltzy27.github.io/BrowserSmithChart](https://waltzy27.github.io/BrowserSmithChart/)** (current version, v0.4)
 
 Previous versions stay online at their own links (see [Previous versions](#previous-versions)).
 
@@ -8,9 +8,19 @@ Previous versions stay online at their own links (see [Previous versions](#previ
 
 An interactive Smith chart that runs in any modern browser, on desktop and on phones. It works like a paper chart: place a load, use a compass and protractor, rotate along lines, and add series or shunt reactance along the correct contours. It also does the math and shows every equation with live numbers. Nothing to install. It works offline once loaded, and you can install it as an app (PWA).
 
-## New in v0.3: LineCalc
+## New in v0.4: RF design suite
 
-A **Smith Chart | LineCalc** switch in the header swaps the workspace for a microstrip calculator, similar in spirit to Keysight ADS LineCalc but smaller. Both modes share Z0, f0 and the theme, and the Smith chart itself is unchanged. Design range: 100 MHz to 15 GHz. All values are closed-form, first-pass estimates, not EM results.
+The header is now a tab bar: **Smith Chart** and **LineCalc** (both unchanged), then 17 RF design tabs ported to TypeScript from RF Master Suite v18 (Python/PyQt): Network (Touchstone / S-parameters), RF Chain (Friis cascade), T-Lines (microstrip, stripline, CPW), Propagation, Modulation, Filters, Phased Array, Radar, Mixer Spurs, Amp Stability, Power Amp (Cripps), Oscillator (Leeson), PLL, Stab & Bias, Nonlinear, Dist. & Couplers and Utilities.
+
+- **Shared settings.** Circuit tabs use the app-wide f0 and Z0. Fields marked `·` are shared, so editing them moves the Smith chart too. T-Lines and Dist. & Couplers use the LineCalc substrate stackup. System tabs (Propagation, Radar, Phased Array, Mixer, PLL, Modulation, Oscillator) keep their own frequency.
+- **Verified port.** Every tab's readouts are tested against golden values from the original Python (`tests/suite-golden.test.ts`), plus Pozar Ex. 3.5 (stripline), a CPW limit case and a Welch PSD check against SciPy. Bugs found in the Python while porting were fixed, not copied (see the v0.4.0 release notes).
+- **Never a silent wrong answer.** Each field is range-checked, every tab is computed inside an error guard, and readouts that fall outside a model's validity get a warning.
+- **Exports.** Every plot exports CSV and SVG. Utilities exports all tabs' readouts as one text report. The suite is saved with the project (saved-state schema 3; older autosaves and project files migrate on load).
+- All suite values are closed-form, first-pass estimates, not EM or harmonic-balance results.
+
+## v0.3: LineCalc
+
+The **LineCalc** tab swaps the workspace for a microstrip calculator, similar in spirit to Keysight ADS LineCalc but smaller. Both modes share Z0, f0 and the theme, and the Smith chart itself is unchanged. Design range: 100 MHz to 15 GHz. All values are closed-form, first-pass estimates, not EM results.
 
 - **Microstrip analysis.** Inputs: W, L (or the electrical angle), εr, h, copper thickness t, tanδ, conductivity and RMS roughness. Outputs: Z0 and εeff (static and at f), electrical length, λg and λg/4, and conductor, dielectric and total loss in dB. Formulas: Hammerstad–Jensen static Z0 and εeff with the finite-thickness correction, then Kirschning–Jansen dispersion for εeff(f) and Z0(f).
 - **Synthesis.** Either field can be the input. W comes from a target Z0 and L from a target angle. Both use Brent's root finder around the analysis function, so the two cannot disagree. Solved fields are tagged "solved". When no width in 0.01 ≤ W/h ≤ 100 gives the target, you get a plain message instead of NaN.
@@ -108,7 +118,7 @@ A **Smith Chart | LineCalc** switch in the header swaps the workspace for a micr
 
 ## Verified math
 
-The math kernel (`src/math`, `src/rf`, `src/io`) is plain TypeScript with no DOM dependencies. It is tested against worked examples from D. M. Pozar, *Microwave Engineering*, 4th ed., and against golden values from [scikit-rf](https://scikit-rf.org/). CI runs all 120 tests before every deploy. The v0.3 microstrip code (`src/tl`) follows the same rules: no DOM, SI units.
+The math kernel (`src/math`, `src/rf`, `src/io`) is plain TypeScript with no DOM dependencies. It is tested against worked examples from D. M. Pozar, *Microwave Engineering*, 4th ed., and against golden values from [scikit-rf](https://scikit-rf.org/). CI runs all 154 tests before every deploy. The v0.3 microstrip code (`src/tl`) follows the same rules: no DOM, SI units.
 
 | Check | Expected (Pozar) | Result |
 | --- | --- | --- |
@@ -154,6 +164,9 @@ src/
   tl/     microstrip.ts                       v0.3: Hammerstad–Jensen + Kirschning–Jansen analysis, losses, limits, open end
           synth.ts  linecalc.ts               Brent root finder; W from Z0, L from θ (wraps the analysis)
           stub.ts  helpers.ts  stackup.ts     stub ⇄ L/C, 5 % bandwidth, λ/4 helper, stackup presets + JSON
+  suite/  num.ts windows.ts filters.ts plot.ts v0.4: RF suite numerics (complex/linear algebra, FFT/Welch, zpk filters), plot specs
+          types.ts  registry.ts               tab contract (fields, compute → readouts/plots), tab order, param validation, report
+          tabs/*.ts                           one pure module per suite tab (network, chain, tlines, … utilities)
   io/     touchstone.ts                       parser/serializer with diagnostics
           touchstone.worker.ts  parseAsync.ts off-main-thread parsing for large files
   state/  store.ts  derive.ts  interactive.ts immutable state, undo/redo, autosave, memoized derivation
@@ -162,6 +175,7 @@ src/
           schematic.ts                        schematic strip with pointer-based reordering
           versions.ts                         version menu (reads /versions.json)
           lineCalc.ts                         v0.3 LineCalc form (unit conversion and layout only; maths in src/tl)
+          suiteView.ts                        v0.4 generic suite tab view: fields, readouts, SVG plots, chain editor
           panel*.ts  dom.ts  readout.ts       panels, inputs (engineering notation: "2.2n", "500 MHz")
 scripts/  build-archives.mjs                  rebuilds every archived release into dist/<path>/
 public/   sw.js  manifest.webmanifest  examples/*.s1p|s2p
@@ -171,16 +185,19 @@ tests/    Vitest suites + scikit-rf golden fixtures (scripts/make_fixtures.py)
 - **Single source of truth.** The chain of elements and the load live in one immutable state object. The chart, panels, equations, and exports are all derived from that state, so they always agree.
 - **Γ-domain arithmetic.** Elements are applied as Möbius maps in the Γ plane, so open and short circuits stay finite and exact.
 - **Constraint drag.** Dragging a point solves for the element value that lands nearest the pointer on that element's contour. A series L stays on its constant-r circle; a line stays on its SWR circle or spiral.
-- **Two modes, one Store.** `state.mode` selects the Smith chart or LineCalc. The mode is view-only, so it is not an undo step, and both modes read Z0, f0 and the theme from the same state. LineCalc inputs live in `state.lineCalc`, which was added in schema 2 and is migrated from schema 1.
+- **Many tabs, one Store.** `state.mode` selects the Smith chart, LineCalc or a suite tab. The mode is view-only, so it is not an undo step, and every tab reads Z0, f0, the stackup and the theme from the same state. LineCalc inputs live in `state.lineCalc` (schema 2); suite inputs live in `state.suite` (schema 3, validated field by field on load).
+- **Suite tabs are data.** Each tab declares its fields and a pure `compute(params, ctx)` that returns readouts, warnings, tables and plot specs. One view renders them all, so adding a tab touches only `src/suite/tabs` and the registry.
 - **Rendering.** The static grid is cached as SVG. Dense traces are drawn on canvas. Interactive overlays use SVG with Pointer Events (mouse, pen, and touch).
 
 ## Run offline
 
-Every release has three downloads attached:
+Every release has these downloads attached. All of them contain the same single-file app (the compiled TypeScript); it runs in any modern browser on Windows, macOS and Linux with no internet and nothing to install.
 
 | File | What it is |
 | --- | --- |
 | `BrowserSmithChart-<ver>-offline.html` | The whole app in one file: code, fonts, equations, and example data. Double-click it to open it in your browser. |
+| `BrowserSmithChart-<ver>-windows-offline.zip` | The same file, plus an `Open Smith Chart.bat` launcher and a README. Extract it, then double-click either file. |
+| `BrowserSmithChart-<ver>-macos-offline.zip` | The same file, plus an `Open Smith Chart.command` launcher and a README. The first time, right-click the `.command` file and choose Open. |
 | `BrowserSmithChart-<ver>-linux-offline.zip` | The same file, plus an icon, an app-menu launcher, and a README. |
 | `BrowserSmithChart-<ver>-linux-offline.tar.gz` | The same as the zip, in a format that keeps the scripts' run permissions. |
 
@@ -223,7 +240,8 @@ Each version has its own autosave key, and its service worker uses its own cache
 
 | Version | Link | Notes |
 | --- | --- | --- |
-| v0.3.0 (current) | [waltzy27.github.io/BrowserSmithChart](https://waltzy27.github.io/BrowserSmithChart/) · permanent: [/v0.3/](https://waltzy27.github.io/BrowserSmithChart/v0.3/) | LineCalc mode: microstrip analysis and synthesis, stub ⇄ L/C converter, quarter-wave helper, stackups, chart bridges. |
+| v0.4.0 (current) | [waltzy27.github.io/BrowserSmithChart](https://waltzy27.github.io/BrowserSmithChart/) · permanent: [/v0.4/](https://waltzy27.github.io/BrowserSmithChart/v0.4/) | RF design suite: 17 tabs ported from RF Master Suite v18, sharing f0, Z0 and the stackup with the Smith chart and LineCalc. |
+| v0.3.0 | [waltzy27.github.io/BrowserSmithChart/v0.3/](https://waltzy27.github.io/BrowserSmithChart/v0.3/) | LineCalc mode: microstrip analysis and synthesis, stub ⇄ L/C converter, quarter-wave helper, stackups, chart bridges. |
 | v0.2.2 | [waltzy27.github.io/BrowserSmithChart/v0.2/](https://waltzy27.github.io/BrowserSmithChart/v0.2/) | Schematic strip, non-ideal L/C, Pi/T, double/triple stubs, multisection transformers, project library. 0.2.1 fixes the version menu labelling the permanent /v0.2/ link as archived; 0.2.2 adds the offline download. |
 | v0.1.0 | [waltzy27.github.io/BrowserSmithChart/v0.1/](https://waltzy27.github.io/BrowserSmithChart/v0.1/) | First build: verified kernel, drafting tools, L / single-stub / λ/4 matching, Touchstone import |
 
@@ -234,8 +252,9 @@ Source for each release is available from its tag and on the [Releases](https://
 See [docs/ROADMAP.md](docs/ROADMAP.md):
 - v0.2 is done: non-ideal components, Pi/T networks with a chosen Q, double and triple stubs, multisection transformers, a schematic strip, a project library, and Touchstone parsing in a worker.
 - v0.3 is done: LineCalc (microstrip calculator and stub ⇄ L/C converter).
-- v0.4 adds an optimizer, Monte Carlo, stability/gain/noise circles, N-port renormalization, and TDR.
-- v0.5 adds live NanoVNA input over Web Serial, a guided lessons mode, and a 3D Smith chart.
+- v0.4 is done: the RF design suite tabs (including stability, gain and noise circles).
+- v0.5 adds an optimizer, Monte Carlo, stability/gain/noise circles, N-port renormalization, and TDR.
+- v0.6 adds live NanoVNA input over Web Serial, a guided lessons mode, and a 3D Smith chart.
 
 ## License
 

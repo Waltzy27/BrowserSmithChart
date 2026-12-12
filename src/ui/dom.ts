@@ -38,6 +38,7 @@ export interface NumFieldOpts {
   key: string;               // stable key for focus restoration
   digits?: number;
   engineering?: boolean;     // show with SI prefixes
+  integer?: boolean;         // show as a whole number
   min?: number;
   title?: string;
   onCommit: (v: number) => void;
@@ -47,7 +48,7 @@ export interface NumFieldOpts {
 
 /** Labelled numeric input accepting engineering notation (e.g. "2.2n", "500 MHz"). */
 export function numField(o: NumFieldOpts): HTMLElement {
-  const display = (v: number) => (o.engineering ? formatEngineering(v, '', o.digits ?? 5).trim() : toSig(v, o.digits ?? 6)).replace('−', '-');
+  const display = (v: number) => (o.integer ? String(Math.round(v)) : o.engineering ? formatEngineering(v, '', o.digits ?? 5).trim() : toSig(v, o.digits ?? 6)).replace('−', '-');
   const input = h('input', {
     class: 'num', type: 'text', inputmode: 'decimal', autocomplete: 'off', spellcheck: 'false',
     'data-key': o.key, value: display(o.value), 'aria-label': `${o.label}${o.unit ? ' (' + o.unit + ')' : ''}`, title: o.title,

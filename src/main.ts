@@ -6,7 +6,7 @@ import './styles/app.css';
 import { type Complex, c, mul } from './math/complex';
 import { gammaToZ, gammaMetrics } from './math/smith';
 import { fix, formatRect } from './math/units';
-import { Store, defaultState, loadAutosave, loadLargeAutosave, type Tool, type GridMode, type AppState, type AppMode } from './state/store';
+import { Store, defaultState, loadAutosave, loadLargeAutosave, isSuiteMode, type Tool, type GridMode, type AppState, type AppMode } from './state/store';
 import { ChartView } from './ui/chart';
 import { DesignPanel } from './ui/panelDesign';
 import { InspectPanel } from './ui/panelInspect';
@@ -15,6 +15,8 @@ import { EquationsPanel } from './ui/panelEquations';
 import { DataPanel } from './ui/panelData';
 import { SchematicStrip } from './ui/schematic';
 import { LineCalcView } from './ui/lineCalc';
+import { SuiteView } from './ui/suiteView';
+import { SUITE_TABS } from './suite/registry';
 import { versionBadge } from './ui/versions';
 import { h, svgIcon, segmented, toggle, toast } from './ui/dom';
 
@@ -31,6 +33,7 @@ const equations = new EquationsPanel(store);
 const data = new DataPanel(store);
 const schematic = new SchematicStrip(store);
 const lineCalc = new LineCalcView(store);
+const suite = new SuiteView(store, lineCalc);
 data.onExportSVG = () => chart.exportSVG();
 
 /* ---------------- icons ---------------- */
@@ -62,12 +65,33 @@ const helpBtn = h('button', { type: 'button', class: 'icon-btn', 'aria-label': '
 const gridSeg = h('div', { class: 'grid-seg' });
 const renderGridSeg = () => gridSeg.replaceChildren(segmented<GridMode>('Chart grid', [['Z', 'Z', 'Impedance grid'], ['Y', 'Y', 'Admittance grid'], ['ZY', 'ZY', 'Impedance grid with admittance overlay'], ['YZ', 'YZ', 'Admittance grid with impedance overlay']], store.get().gridMode, (v) => store.update((s) => ({ ...s, gridMode: v })), true));
 
-const modeSeg = h('div', { class: 'mode-seg' });
-const renderModeSeg = () => modeSeg.replaceChildren(segmented<AppMode>('Workspace mode', [['smith', 'Smith Chart', 'Smith chart workbench'], ['linecalc', 'LineCalc', 'Microstrip calculator and stub ⇄ L/C converter']], store.get().mode, (v) => store.update((s) => ({ ...s, mode: v }), false)));
+/** Top-level tabs: the Smith chart, LineCalc, then the RF suite tabs in the Python suite's order. */
+const MODE_TABS: Array<[AppMode, string, string]> = [
+  ['smith', 'Smith Chart', 'Smith chart workbench'],
+  ['linecalc', 'LineCalc', 'Microstrip calculator and stub ⇄ L/C converter'],
+  ...SUITE_TABS.map((t) => [t.id, t.label, t.title] as [AppMode, string, string]),
+];
+const modeTabs = h('nav', { class: 'mode-tabs', role: 'tablist', 'aria-label': 'Workspace' });
+function renderModeTabs(): void {
+  const m = store.get().mode;
+  modeTabs.replaceChildren(...MODE_TABS.map(([id, label, title], i) => h('button', {
+    type: 'button', role: 'tab', 'aria-selected': String(id === m), class: `${id === m ? 'on' : ''}${i === 2 ? ' first-suite' : ''}`, title, 'data-mode-tab': id,
+    onclick: () => store.update((st) => ({ ...st, mode: id }), false),
+  }, label)));
+  modeTabs.querySelector<HTMLElement>('button.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+modeTabs.addEventListener('keydown', (e) => {
+  if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+  const i = MODE_TABS.findIndex((x) => x[0] === store.get().mode);
+  const j = (i + (e.key === 'ArrowRight' ? 1 : -1) + MODE_TABS.length) % MODE_TABS.length;
+  store.update((st) => ({ ...st, mode: MODE_TABS[j][0] }), false);
+  e.preventDefault();
+  requestAnimationFrame(() => modeTabs.querySelector<HTMLElement>('button.on')?.focus());
+});
 
 const header = h('header', { class: 'topbar' },
-  h('div', { class: 'brand' }, svgIcon(I.logo, 26), h('div', {}, h('span', { class: 'brand-name' }, 'Smith Chart'), h('span', { class: 'brand-sub' }, 'browser RF workbench')), versionBadge()),
-  modeSeg,
+  h('div', { class: 'brand' }, svgIcon(I.logo, 26), h('div', {}, h('span', { class: 'brand-name' }, 'Smith Chart'), h('span', { class: 'brand-sub' }, 'browser RF design suite')), versionBadge()),
+  modeTabs,
   h('div', { class: 'top-ctrls' }, gridSeg, h('span', { class: 'divider' }), undoBtn, redoBtn, themeBtn, helpBtn,
     h('a', { class: 'icon-btn', href: 'https://github.com/Waltzy27/BrowserSmithChart', target: '_blank', rel: 'noopener', 'aria-label': 'Source on GitHub', title: 'Source on GitHub' }, svgIcon(I.github))),
 );
@@ -154,7 +178,7 @@ function renderTabs(): void {
 }
 wide.addEventListener('change', () => renderTabs());
 
-const workspace = h('main', { class: 'workspace' }, leftAside, chartArea, rightAside, lineCalc.el);
+const workspace = h('main', { class: 'workspace' }, leftAside, chartArea, rightAside, lineCalc.el, suite.el);
 const app = h('div', { class: 'app' }, header, workspace);
 document.getElementById('app')!.replaceWith(app);
 renderTabs();
@@ -162,12 +186,16 @@ renderTabs();
 /** Smith chart and LineCalc share the Store; switching only swaps which part of the workspace is shown. */
 function applyMode(): void {
   const m = store.get().mode;
-  workspace.dataset.mode = m;
-  app.dataset.mode = m;
-  lineCalc.setVisible(m === 'linecalc');
+  const kind = isSuiteMode(m) ? 'suite' : m === 'linecalc' ? 'linecalc' : 'smith';
+  workspace.dataset.mode = kind;
+  app.dataset.mode = kind;
+  workspace.dataset.tab = m;
+  lineCalc.setVisible(kind === 'linecalc');
+  suite.setVisible(kind === 'suite');
+  if (kind === 'suite') { workspace.scrollTop = 0; if (window.scrollY > header.offsetHeight) window.scrollTo(0, 0); }
   if (m === 'smith') { equations.setVisible(activeTab === 'eq'); data.setVisible(activeTab === 'data'); }
   else { equations.setVisible(false); data.setVisible(false); }
-  renderModeSeg();
+  renderModeTabs();
 }
 lineCalc.onShowEquations = () => { activeTab = 'eq'; store.update((s) => ({ ...s, mode: 'smith' }), false); renderTabs(); };
 // The mobile tab bar sticks just below the header, whose height changes when it wraps.
@@ -251,7 +279,9 @@ function openHelp(): void {
     h('h3', {}, 'Schematic strip'),
     h('p', {}, 'Below the chart, the network is drawn from the load (left) to the source (right). Click an element to select it. Drag it sideways to reorder (on touch screens, press and hold first). With the keyboard, use Alt + ← / → to move the focused element.'),
     h('h3', {}, 'LineCalc'),
-    h('p', {}, 'The Smith Chart | LineCalc switch at the top swaps the workspace for a microstrip calculator: width and length from Z0 and electrical length (or the reverse), losses, a stub ⇄ L/C converter and a quarter-wave helper. "Send to Smith chart" adds the designed line or stub to the network; "Microstrip dimensions" on a line or stub card goes the other way. Both modes share Z0, f0 and the theme. Values are first-pass closed-form estimates, not EM results.'),
+    h('p', {}, 'The LineCalc tab swaps the workspace for a microstrip calculator: width and length from Z0 and electrical length (or the reverse), losses, a stub ⇄ L/C converter and a quarter-wave helper. "Send to Smith chart" adds the designed line or stub to the network; "Microstrip dimensions" on a line or stub card goes the other way. Both modes share Z0, f0 and the theme. Values are first-pass closed-form estimates, not EM results.'),
+    h('h3', {}, 'RF design suite'),
+    h('p', {}, 'The tabs after LineCalc are the RF suite: Network (Touchstone/S-parameters), RF Chain, T-Lines, Propagation, Modulation, Filters, Phased Array, Radar, Mixer Spurs, Amp Stability, Power Amp, Oscillator, PLL, Stab & Bias, Nonlinear, Dist. & Couplers and Utilities. Circuit tabs use the app-wide f0 and Z0 (fields marked · are shared, so editing them also moves the Smith chart). T-Lines and Dist. & Couplers use the shared LineCalc substrate stackup. System tabs (Propagation, Radar, Phased Array, Mixer, PLL, Modulation, Oscillator) keep their own frequency. Each plot exports CSV and SVG; Utilities exports every tab\'s readouts as text. Suite results are closed-form estimates for first-pass design, not EM or harmonic-balance results.'),
     h('h3', {}, 'Shortcuts'),
     h('ul', {},
       h('li', {}, h('kbd', {}, 'Ctrl/⌘ Z'), ' undo · ', h('kbd', {}, 'Ctrl/⌘ ⇧ Z'), ' redo'),
@@ -262,7 +292,7 @@ function openHelp(): void {
     h('p', {}, 'e^{+jωt} time convention; inductive reactance is in the upper half. Elements are ordered from the load toward the generator. Moving toward the generator on a line is a clockwise rotation (Pozar 2.42). Reference: D. M. Pozar, Microwave Engineering, 4th ed.'),
     h('h3', {}, 'Versions'),
     h('p', {}, 'The version badge next to the title lists earlier releases. Each release stays available at its own link, and different versions keep their saved work separately.'),
-    h('p', {}, 'To use the app with no internet, download the offline file from the ', h('a', { href: 'https://github.com/Waltzy27/BrowserSmithChart/releases/latest', target: '_blank', rel: 'noopener' }, 'latest release'), ' and double-click it.'),
+    h('p', {}, 'To use the app with no internet, download the offline file from the ', h('a', { href: 'https://github.com/Waltzy27/BrowserSmithChart/releases/latest', target: '_blank', rel: 'noopener' }, 'latest release'), ' (Windows, macOS or Linux) and double-click it.'),
     h('form', { method: 'dialog' }, h('button', { class: 'btn primary', type: 'submit' }, 'Close')));
   document.body.append(dlg);
   dlg.addEventListener('close', () => dlg.remove());
